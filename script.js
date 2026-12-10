@@ -88,30 +88,22 @@ function initYouTubeCarousel() {
     </a>
   `).join('');
 
-  // Render dots
-  if (dotsContainer) {
-    dotsContainer.innerHTML = YOUTUBE_VIDEOS.map((_, i) => `
-      <span class="carousel-dot ${i === 0 ? 'active' : ''}" data-index="${i}"></span>
-    `).join('');
-  }
+  const progress = document.getElementById('yt-progress');
 
   const cardWidth = () => {
     const card = track.querySelector('.yt-video-card');
-    return card ? card.offsetWidth + 15 : 235;
+    return card ? card.offsetWidth + parseFloat(getComputedStyle(track).columnGap || 0) : 280;
   };
 
-  const updateActiveDot = () => {
-    if (!dotsContainer) return;
-    const scrollLeft = track.scrollLeft;
-    const step = cardWidth();
-    const activeIndex = Math.min(Math.round(scrollLeft / step), YOUTUBE_VIDEOS.length - 1);
-    const dots = dotsContainer.querySelectorAll('.carousel-dot');
-    dots.forEach((dot, idx) => {
-      dot.classList.toggle('active', idx === activeIndex);
-    });
+  const updateProgress = () => {
+    if (!progress) return;
+    const seen = (track.scrollLeft + track.clientWidth) / track.scrollWidth;
+    progress.style.width = `${Math.min(seen, 1) * 100}%`;
   };
 
-  track.addEventListener('scroll', updateActiveDot, { passive: true });
+  track.addEventListener('scroll', updateProgress, { passive: true });
+  window.addEventListener('resize', updateProgress);
+  updateProgress();
 
   // Navigation Buttons
   prevBtn?.addEventListener('click', () => {
@@ -131,20 +123,11 @@ function initYouTubeCarousel() {
     setTimeout(startAutoRotate, 5000);
   });
 
-  // Dots click navigation
-  dotsContainer?.addEventListener('click', (e) => {
-    if (e.target.classList.contains('carousel-dot')) {
-      stopAutoRotate();
-      const idx = parseInt(e.target.dataset.index, 10);
-      track.scrollTo({ left: idx * cardWidth(), behavior: 'smooth' });
-      setTimeout(startAutoRotate, 5000);
-    }
-  });
-
-  // Auto-Rotating Side Animation every 3.5 seconds
+  // Auto-Rotating Side Animation every 4.5 seconds
   let autoRotateTimer = null;
   function startAutoRotate() {
     stopAutoRotate();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     autoRotateTimer = setInterval(() => {
       const maxScroll = track.scrollWidth - track.clientWidth;
       if (track.scrollLeft >= maxScroll - 15) {
@@ -152,7 +135,7 @@ function initYouTubeCarousel() {
       } else {
         track.scrollBy({ left: cardWidth(), behavior: 'smooth' });
       }
-    }, 3500);
+    }, 4500);
   }
 
   function stopAutoRotate() {
@@ -202,46 +185,39 @@ function renderEthiopianCalendar() {
   const { year, month, date } = getEthiopianDate(now);
   const wengelawi = evangelists[year % 4];
 
+  const dayNumberEl = document.getElementById('eth-day');
+  if (dayNumberEl) dayNumberEl.textContent = date;
   if (dayNameEl) dayNameEl.textContent = dayOfWeekAmharic;
-  if (ethDateEl) ethDateEl.textContent = `${ethMonths[month - 1]} ${date} ቀን ${year} ዓ.ም`;
+  if (ethDateEl) ethDateEl.textContent = `${ethMonths[month - 1]} ${date} ቀን ${year}\u00a0ዓ.ም`;
   if (wengelawiEl) wengelawiEl.textContent = `ዘመነ ${wengelawi}`;
 
   if (gregDateEl) {
     const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-    gregDateEl.textContent = `(Gregorian: ${now.toLocaleDateString('en-US', options)})`;
+    gregDateEl.textContent = now.toLocaleDateString('en-US', options);
   }
 }
 
 /**
  * Gregorian to Ethiopian Date Algorithm
+ * Counts whole days from 1 Meskerem 2000 E.C. (12 September 2007).
+ * Date.UTC keeps daylight saving time from shifting the result.
  */
 function getEthiopianDate(date) {
-  const gYear = date.getFullYear();
-  const gMonth = date.getMonth(); // 0-indexed (0 = Jan, 8 = Sep)
-  const gDate = date.getDate();
+  const today = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.round((today - Date.UTC(2007, 8, 12)) / 86400000);
 
-  // Reference Gregorian start of Ethiopian Year (Meskerem 1 = Sep 11 or Sep 12)
-  const isLeapPreceding = (gYear % 4 === 3 && gMonth < 8) || (gYear % 4 === 0 && (gMonth > 8 || (gMonth === 8 && gDate >= 12)));
-  const meskerem1GregDay = isLeapPreceding ? 12 : 11;
+  // Every 4 Ethiopian years = 1461 days; the leap day closes years 2003, 2007, ...
+  const cycle = Math.floor(days / 1461);
+  const rest = days - cycle * 1461;
+  const yearInCycle = Math.min(Math.floor(rest / 365), 3);
+  const dayOfYear = rest - yearInCycle * 365;
 
-  let ethYear = gYear - 8;
-  const newYearDate = new Date(gYear, 8, meskerem1GregDay);
-
-  let diffDays = Math.floor((date - newYearDate) / (1000 * 60 * 60 * 24));
-
-  if (diffDays >= 0) {
-    ethYear = gYear - 7;
-    const ethMonth = Math.floor(diffDays / 30) + 1;
-    const ethDay = (diffDays % 30) + 1;
-    return { year: ethYear, month: Math.min(ethMonth, 13), date: ethDay };
-  } else {
-    const prevNewYear = new Date(gYear - 1, 8, (gYear - 1) % 4 === 3 ? 12 : 11);
-    diffDays = Math.floor((date - prevNewYear) / (1000 * 60 * 60 * 24));
-    ethYear = gYear - 8;
-    const ethMonth = Math.floor(diffDays / 30) + 1;
-    const ethDay = (diffDays % 30) + 1;
-    return { year: ethYear, month: Math.min(ethMonth, 13), date: ethDay };
-  }
+  // Cycle starts at 2000; year index 3 (2003) is the 366-day year.
+  return {
+    year: 2000 + cycle * 4 + yearInCycle,
+    month: Math.floor(dayOfYear / 30) + 1,
+    date: (dayOfYear % 30) + 1
+  };
 }
 
 /**
